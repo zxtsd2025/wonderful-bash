@@ -11,7 +11,7 @@
 
 set -u
 
-WB_VERSION='1.2.1'
+WB_VERSION='1.2.2'
 WB_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/wonderful-bash"
 PROMPT_FILE="${WB_DIR}/prompt.sh"
 CHOICES_FILE="${WB_DIR}/choices"
@@ -506,8 +506,11 @@ __wb_git() {
     return 0
 }
 
+__wb_status() {
+    __wb_last_status=$?          # runs first in PROMPT_COMMAND
+}
+
 __wb_prompt() {
-    __wb_last_status=$?          # first statement: last command's exit code
     __wb_out=''
     if (( __wb_show_logo )) && [ -n "$__wb_logo_glyph" ]; then
         __wb_seg "$__wb_c_logo_bg" "$__wb_c_logo_fg" " ${__wb_logo_glyph} "
@@ -537,19 +540,30 @@ __wb_prompt() {
     PS1=$__wb_out
 }
 
+# Rebuild PROMPT_COMMAND so that status capture runs first and prompt rendering
+# runs last. Running last matters: while some *other* prompt implementation is
+# still installed (stale function from an old ~/.bashrc, another plugin), it will
+# overwrite PS1 earlier in the list and lose to us instead of the other way round.
 __wb_hook() {
-    local entry='__wb_prompt'
+    local e pc
     if [[ $(declare -p PROMPT_COMMAND 2>/dev/null) == 'declare -a'* ]]; then
-        case " ${PROMPT_COMMAND[*]} " in
-            *" $entry "*) ;;
-            *) PROMPT_COMMAND=("$entry" "${PROMPT_COMMAND[@]}") ;;
-        esac
+        local -a keep=()
+        for e in "${PROMPT_COMMAND[@]}"; do
+            case $e in '__wb_status'|'__wb_prompt') continue ;; esac
+            keep+=("$e")
+        done
+        PROMPT_COMMAND=('__wb_status' "${keep[@]}" '__wb_prompt')
     else
-        case ${PROMPT_COMMAND-} in
-            "$entry"|"$entry"*) ;;
-            '') PROMPT_COMMAND=$entry ;;
-            *)  PROMPT_COMMAND="$entry; ${PROMPT_COMMAND}" ;;
-        esac
+        pc=${PROMPT_COMMAND-}
+        if [ -n "$pc" ]; then
+            pc=$(printf '%s' "$pc" | sed -e 's/__wb_status//g' -e 's/__wb_prompt//g' \
+                -e 's/; *;/;/g' -e 's/^[;[:space:]]*//' -e 's/[;[:space:]]*$//')
+        fi
+        if [ -n "$pc" ]; then
+            PROMPT_COMMAND="__wb_status; $pc; __wb_prompt"
+        else
+            PROMPT_COMMAND='__wb_status; __wb_prompt'
+        fi
     fi
 }
 

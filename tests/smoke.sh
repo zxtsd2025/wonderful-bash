@@ -162,12 +162,12 @@ esac
 # ---- 6c. 退出码段 ----
 set_opt status 1
 install_quiet
-r_ok=$(cd "$repo" && bash -c 'source "$1"; true; __wb_prompt; printf "%s" "${PS1@P}"' _ "$prompt" 2>/dev/null)
+r_ok=$(cd "$repo" && bash -c 'source "$1"; true; __wb_status; __wb_prompt; printf "%s" "${PS1@P}"' _ "$prompt" 2>/dev/null)
 case $r_ok in
     *$'\e[38;5;114m✓'*) ok "退出码 0 → 绿色对号" ;;
     *) bad "退出码 0 → 绿色对号" ;;
 esac
-r_bad=$(cd "$repo" && bash -c 'source "$1"; (exit 7); __wb_prompt; printf "%s" "${PS1@P}"' _ "$prompt" 2>/dev/null)
+r_bad=$(cd "$repo" && bash -c 'source "$1"; (exit 7); __wb_status; __wb_prompt; printf "%s" "${PS1@P}"' _ "$prompt" 2>/dev/null)
 case $r_bad in
     *$'\e[38;5;196m7'*) ok "退出码 7 → 红色数字" ;;
     *) bad "退出码 7 → 红色数字" ;;
@@ -175,7 +175,7 @@ esac
 
 set_opt status 0
 install_quiet
-r_off=$(cd "$repo" && bash -c 'source "$1"; (exit 7); __wb_prompt; printf "%s" "${PS1@P}"' _ "$prompt" 2>/dev/null)
+r_off=$(cd "$repo" && bash -c 'source "$1"; (exit 7); __wb_status; __wb_prompt; printf "%s" "${PS1@P}"' _ "$prompt" 2>/dev/null)
 case $r_off in
     *'38;5;196m'*|*'✓'*) bad "关闭退出码后不应显示" ;;
     *) ok "关闭退出码" ;;
@@ -184,7 +184,7 @@ set_opt status 1
 install_quiet
 
 # C locale 下对号降级为 ASCII
-r_cok=$(cd "$repo" && env -u LC_ALL LANG=C bash -c 'source "$1"; true; __wb_prompt; printf "%s" "${PS1@P}"' _ "$prompt" 2>/dev/null)
+r_cok=$(cd "$repo" && env -u LC_ALL LANG=C bash -c 'source "$1"; true; __wb_status; __wb_prompt; printf "%s" "${PS1@P}"' _ "$prompt" 2>/dev/null)
 case $r_cok in
     *'38;5;114mok'*) ok "LANG=C 对号降级为 ok" ;;
     *) bad "LANG=C 对号降级为 ok" ;;
@@ -206,7 +206,29 @@ install_quiet
 install_quiet
 n=$(grep -c '>>> wonderful-bash prompt >>>' "$rc")
 if [ "$n" -eq 1 ]; then ok "重复安装只有一块"; else bad "重复安装块数=$n"; fi
-check "重复 source 不重复注册" bash -c 'PS1="$ "; source "$1"; source "$1"; [ "$PROMPT_COMMAND" = "__wb_prompt" ]' _ "$prompt"
+check "重复 source 不重复注册" bash -c 'PS1="$ "; source "$1"; source "$1"; [ "$PROMPT_COMMAND" = "__wb_status; __wb_prompt" ]' _ "$prompt"
+
+check "钩子顺序：捕获在前、渲染在后" bash -c '
+    PS1="$ "
+    PROMPT_COMMAND="echo legacy"
+    source "$1"
+    [ "$PROMPT_COMMAND" = "__wb_status; echo legacy; __wb_prompt" ]' _ "$prompt"
+
+check "旧提示符函数不会覆盖新提示符" bash -c '
+    PS1="$ "
+    __set_prompt() { PS1="legacy$ "; }
+    PROMPT_COMMAND="__set_prompt"
+    source "$1"
+    eval "$PROMPT_COMMAND"
+    case $PS1 in *"38;5;"*) exit 0 ;; *) exit 1 ;; esac' _ "$prompt"
+
+check "数组形式 PROMPT_COMMAND 重排" bash -c '
+    PS1="$ "
+    PROMPT_COMMAND=("__wb_prompt" "echo legacy")
+    source "$1"
+    [ "${PROMPT_COMMAND[0]}" = "__wb_status" ] &&
+    [ "${PROMPT_COMMAND[1]}" = "echo legacy" ] &&
+    [ "${PROMPT_COMMAND[-1]}" = "__wb_prompt" ]' _ "$prompt"
 
 # ---- 9. 卸载 ----
 "$root/install.sh" --uninstall --bashrc "$rc" >/dev/null 2>&1
