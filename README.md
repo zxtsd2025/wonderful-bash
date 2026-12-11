@@ -16,6 +16,7 @@
 - **时间**：关闭 / `HH:MM` / `HH:MM:SS` / 日期+时间 / 12 小时制。
 - **布局**：紧凑单行，或信息一行、提示符另起一行。
 - **可重复配置**：选择记在 `~/.config/wonderful-bash/choices`，重跑 `-y` 即按上次配置重建；`--uninstall` 干净卸载。
+- **界面语言**：安装器支持中英双语，按 locale 自动选择，也可 `WB_LANG=en` / `--lang en` 强制；纯英文环境全程不出现中文。
 - **零运行时依赖**：生成的文件只用 bash 内建，不依赖本仓库，不依赖任何第三方命令。
 
 ## 依赖
@@ -94,6 +95,19 @@ bash <(curl -fsSL <仓库地址>/raw/master/install.sh)
 - **紧凑**：所有段一行，适合小窗口。
 - **宽松**：第一行放图标、主机、路径、git、时间，第二行只有提示符，长命令更清爽。
 
+## 语言 / Language
+
+安装器按 `LC_ALL` → `LC_MESSAGES` → `LANG` 的顺序判断界面语言：命中 `zh*` 用中文，其余（`C`、`C.UTF-8`、`en_US.UTF-8`…）用英文，没设置时也默认英文。也可以强制：
+
+```bash
+WB_LANG=en ./install.sh       # 或 ./install.sh --lang en
+WB_LANG=zh ./install.sh       # 或 ./install.sh --lang zh
+```
+
+英文界面除 `✓` / `✗` 两个符号外不输出非 ASCII 字符，缺中文字体不会出现方块或乱码。
+
+生成的 `prompt.sh` 注释统一用英文，任何 locale 下都能正常阅读。当 locale 不是 UTF-8（例如 `LANG=C`）时，提示符会自动放弃 Nerd Font 字形和 Powerline 圆角，退化成纯文字、git 圆点换成 `*`——bash 在非 UTF-8 locale 下会把多字节字形渲染成 `zxtsdE0B6` 这类乱码，降级就是为这个场景准备的。
+
 ## 安装后
 
 ```
@@ -154,7 +168,8 @@ layout=compact
 ## 兼容性与已知限制
 
 - 只在 **bash** 下工作（用了 `$'\uXXXX'`、`PROMPT_COMMAND`、`${PS1@P}` 预览）；zsh / fish 不适用。
-- 视觉依赖 **Nerd Font** 与 **256 色**，在 `TERM=dumb` 或没打补丁的字体下会退化成方块或丢色，不会自动降级。
+- 视觉依赖 **Nerd Font** 与 **256 色**，在 `TERM=dumb` 或没打补丁的字体下会退化成方块或丢色（字体无法探测，所以不做自动降级）。
+- **非 UTF-8 locale**（`LANG=C` / `POSIX`）下会自动降级：不画字形和圆角，只保留彩色文字，避免 bash 把多字节字符解成乱码。
 - 圆角字形的渲染对行高敏感，某些终端/字体下会被裁掉一点，调大行距即可。
 - `PROMPT_COMMAND` 采用**前置追加**，原有钩子保留；但若别的工具直接 `PROMPT_COMMAND=...` 覆盖，wonderful-bash 会失效（重开终端即恢复，注册块还在 bashrc 里，只是被覆盖了）。bash 5.1+ 的数组形式也支持。
 - 提示符里的颜色转义全部在**赋值 PS1 时**就拼成字面量，`\[ \]` 在，所以长命令换行时 readline 的行宽计算正确，不会出现提示符错位。
@@ -174,7 +189,7 @@ layout=compact
 bash tests/smoke.sh
 ```
 
-在临时 `HOME` 里跑完整安装流程，覆盖：五种端点样式、紧凑/宽松、时间格式、git 开关、logo 开关、重复安装幂等、重复 `source` 不重复注册、卸载。不接触你真实的 `~/.bashrc`。
+在临时 `HOME` 里跑完整安装流程，覆盖：五种端点样式、紧凑/宽松、时间格式、git 开关、logo 开关、中英文界面切换、`LANG=C` 降级、重复安装幂等、重复 `source` 不重复注册、卸载。不接触你真实的 `~/.bashrc`。
 
 ## 附：补全增强（可选）
 

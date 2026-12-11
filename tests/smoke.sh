@@ -14,6 +14,10 @@ prompt="$HOME/.config/wonderful-bash/prompt.sh"
 choices="$HOME/.config/wonderful-bash/choices"
 fail=0
 
+# 固定为 UTF-8 locale，保证字形断言不受调用者环境影响
+export LANG=C.UTF-8
+unset LC_ALL LC_CTYPE 2>/dev/null || true
+
 ok()   { printf 'ok   %s\n' "$*"; }
 bad()  { printf 'FAIL %s\n' "$*"; fail=1; }
 check() { local name=$1; shift; if "$@" >/dev/null 2>&1; then ok "$name"; else bad "$name"; fi; }
@@ -42,12 +46,41 @@ set_opt() { # key value
 # ---- 1. 语法 ----
 check "install.sh 语法" bash -n "$root/install.sh"
 
+# ---- 1b. 界面语言 ----
+help_en=$(env -u LC_ALL LANG=C.UTF-8 "$root/install.sh" --help 2>&1)
+case $help_en in *"Usage:"*) ok "英文 help（LANG=C.UTF-8）" ;; *) bad "英文 help（LANG=C.UTF-8）" ;; esac
+case $help_en in *用法*) bad "英文 help 混入中文" ;; *) ok "英文 help 无中文" ;; esac
+
+help_zh=$(env -u LC_ALL LANG=zh_CN.UTF-8 "$root/install.sh" --help 2>&1)
+case $help_zh in *"用法:"*) ok "中文 help（LANG=zh_CN.UTF-8）" ;; *) bad "中文 help（LANG=zh_CN.UTF-8）" ;; esac
+
+help_force=$(env -u LC_ALL LANG=zh_CN.UTF-8 WB_LANG=en "$root/install.sh" --help 2>&1)
+case $help_force in *"Usage:"*) ok "WB_LANG 覆盖 locale" ;; *) bad "WB_LANG 覆盖 locale" ;; esac
+
+help_flag=$(env -u LC_ALL LANG=C.UTF-8 "$root/install.sh" --lang zh --help 2>&1)
+case $help_flag in *"用法:"*) ok "--lang zh" ;; *) bad "--lang zh" ;; esac
+
+if env -u LC_ALL LANG=C.UTF-8 "$root/install.sh" --lang xx --help >/dev/null 2>&1; then
+    bad "非法 --lang 应当失败"
+else
+    ok "非法 --lang 报错"
+fi
+
 # ---- 2. 默认安装 ----
 check "默认安装" install_quiet
 check "生成 prompt.sh" test -f "$prompt"
 check "生成脚本语法" bash -n "$prompt"
 check "写入 choices" test -s "$choices"
 check "bashrc 有注册块" grep -q '>>> wonderful-bash prompt >>>' "$rc"
+check "生成脚本注释为英文" bash -c '! grep -qP "[\x{4e00}-\x{9fff}]" "$1"' _ "$prompt"
+
+# 英文安装输出不应出现中文
+out_en=$(env -u LC_ALL LANG=C.UTF-8 WB_LANG=en "$root/install.sh" -y --bashrc "$rc" 2>&1)
+if printf '%s' "$out_en" | grep -qP '[\x{4e00}-\x{9fff}]'; then
+    bad "英文安装输出含中文"
+else
+    ok "英文安装输出无中文"
+fi
 
 # ---- 3. 渲染内容 ----
 out=$(render)
@@ -112,6 +145,19 @@ install_quiet
 r=$(render)
 case $r in *wbtest*) bad "关闭 git 后不应显示分支" ;; *) ok "关闭 git" ;; esac
 set_opt git 1
+
+# ---- 6b. 非 UTF-8 locale 自动降级 ----
+r_c=$(env -u LC_ALL LANG=C bash -c 'source "$1"; __wb_prompt; printf "%s" "${PS1@P}"' _ "$prompt" 2>/dev/null)
+high=$(printf '%s' "$r_c" | LC_ALL=C tr -d '\000-\177' | wc -c)
+if [ "$high" -eq 0 ]; then
+    ok "LANG=C 降级为纯 ASCII"
+else
+    bad "LANG=C 仍有 $high 个非 ASCII 字节"
+fi
+case $r_c in
+    *E0B6*|*E0B4*|*●*) bad "LANG=C 字形未降级" ;;
+    *) ok "LANG=C 无字形残留" ;;
+esac
 
 # ---- 7. logo 开关 ----
 set_opt logo off

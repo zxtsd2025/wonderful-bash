@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # wonderful-bash — Bash Pretty Prompt
-# 一键安装 / 重新配置 / 卸载
+# Install / reconfigure / uninstall, with zh/en UI.
 #
-#   ./install.sh              # 交互式选择
-#   ./install.sh -y           # 全部用上次的配置（没有则用默认值）
-#   ./install.sh --uninstall  # 卸载
+#   ./install.sh              # interactive selection
+#   ./install.sh -y           # reuse saved choices (defaults if none)
+#   ./install.sh --uninstall  # uninstall
 #
-# 仅依赖 bash 与 git（git 段可关），生成的文件不依赖本脚本。
+# Only bash and git are needed (the git segment can be disabled).
+# The generated file does not depend on this script.
 
 set -u
 
-WB_VERSION='1.0.0'
+WB_VERSION='1.1.0'
 WB_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/wonderful-bash"
 PROMPT_FILE="${WB_DIR}/prompt.sh"
 CHOICES_FILE="${WB_DIR}/choices"
@@ -19,7 +20,7 @@ BASHRC="${WB_BASHRC:-$HOME/.bashrc}"
 MARK_BEGIN='# >>> wonderful-bash prompt >>>'
 MARK_END='# <<< wonderful-bash prompt <<<'
 
-# ---------------------------------------------------------------- 输出
+# ---------------------------------------------------------------- colors
 if [ -t 1 ]; then
     C_B=$'\e[1m'; C_D=$'\e[2m'; C_R=$'\e[0m'
     C_C=$'\e[36m'; C_G=$'\e[32m'; C_Y=$'\e[33m'; C_E=$'\e[31m'
@@ -33,8 +34,194 @@ ok()   { printf '%s✓%s %s\n' "$C_G" "$C_R" "$*"; }
 warn() { printf '%s!%s %s\n' "$C_Y" "$C_R" "$*" >&2; }
 die()  { printf '%s✗%s %s\n' "$C_E" "$C_R" "$*" >&2; exit 1; }
 
+# ---------------------------------------------------------------- language
+# UI language: zh | en.
+# Priority: WB_LANG > --lang > LC_ALL/LC_MESSAGES/LANG (zh* => zh, else en).
+normalize_lang() {
+    case $1 in
+        zh|zh_*|zh-*|*_CN|*_CN.*|*_TW|*_TW.*|*_HK|*_HK.*|*_SG|*_SG.*|chinese|Chinese|中文)
+            printf '%s' zh ;;
+        en|en_*|en-*|C|C.*|POSIX|english|English)
+            printf '%s' en ;;
+        *)
+            return 1 ;;
+    esac
+}
+
+detect_lang() {
+    local loc=${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}
+    if [ -n "$loc" ] && normalize_lang "$loc" >/dev/null 2>&1; then
+        normalize_lang "$loc"
+    else
+        printf '%s' en
+    fi
+}
+
+UI_LANG=''
+if [ -n "${WB_LANG-}" ] && UI_LANG=$(normalize_lang "$WB_LANG" 2>/dev/null); then
+    :
+else
+    UI_LANG=$(detect_lang)
+fi
+
+# msg KEY [args...] — translated message, printed through printf.
+msg() {
+    local key=$1
+    shift
+    local fmt
+    case "$UI_LANG:$key" in
+        # ---- errors
+        zh:err_unknown_arg)   fmt='未知参数: %s（用 --help 查看用法）' ;;
+        en:err_unknown_arg)   fmt='Unknown argument: %s (see --help)' ;;
+        zh:err_arg_needed)    fmt='%s 需要一个参数' ;;
+        en:err_arg_needed)    fmt='%s requires an argument' ;;
+        zh:err_bad_lang)      fmt='不支持的语言: %s（可用: zh, en）' ;;
+        en:err_bad_lang)      fmt='Unsupported language: %s (available: zh, en)' ;;
+        zh:err_mktemp)        fmt='mktemp 失败' ;;
+        en:err_mktemp)        fmt='mktemp failed' ;;
+        zh:err_mkdir)         fmt='无法创建 %s' ;;
+        en:err_mkdir)         fmt='Cannot create %s' ;;
+        zh:err_generate)      fmt='生成 prompt.sh 失败' ;;
+        en:err_generate)      fmt='Failed to generate prompt.sh' ;;
+        zh:err_syntax)        fmt='生成的脚本语法有误（这是 bug，请反馈）' ;;
+        en:err_syntax)        fmt='Generated script has a syntax error (this is a bug, please report it)' ;;
+        zh:err_write)         fmt='写入 %s 失败' ;;
+        en:err_write)         fmt='Failed to write %s' ;;
+        zh:err_bad_dir)       fmt='配置目录路径异常（%s），拒绝删除' ;;
+        en:err_bad_dir)       fmt='Suspicious config dir path (%s), refusing to delete' ;;
+        zh:err_no_bash)       fmt='找不到 bash' ;;
+        en:err_no_bash)       fmt='bash not found' ;;
+        zh:err_not_bash)      fmt='请用 bash 运行本脚本' ;;
+        en:err_not_bash)      fmt='Please run this script with bash' ;;
+
+        # ---- interactive prompts
+        zh:p_choose)    fmt='选择 [1-%d，回车=默认]: ' ;;
+        en:p_choose)    fmt='Choose [1-%d, Enter=default]: ' ;;
+        zh:p_invalid)   fmt='  无效输入，请重试' ;;
+        en:p_invalid)   fmt='  Invalid input, try again' ;;
+        zh:p_input)     fmt='输入 [回车=%s]: ' ;;
+        en:p_input)     fmt='Input [Enter=%s]: ' ;;
+        zh:lbl_default) fmt='(默认)' ;;
+        en:lbl_default) fmt='(default)' ;;
+
+        # ---- headings
+        zh:t_header)     fmt='wonderful-bash — Bash Pretty Prompt v%s' ;;
+        en:t_header)     fmt='wonderful-bash - Bash Pretty Prompt v%s' ;;
+        zh:t_installdir) fmt='安装目录: %s' ;;
+        en:t_installdir) fmt='Install dir: %s' ;;
+        zh:t_rcfile)     fmt='Rc 文件  : %s' ;;
+        en:t_rcfile)     fmt='Rc file    : %s' ;;
+        zh:t_summary)    fmt='配置摘要' ;;
+        en:t_summary)    fmt='Configuration summary' ;;
+        zh:t_preview)    fmt='预览' ;;
+        en:t_preview)    fmt='Preview' ;;
+
+        # ---- question titles
+        zh:t_logo)      fmt='发行版 logo' ;;
+        en:t_logo)      fmt='Distro logo' ;;
+        zh:t_corners)   fmt='端点样式' ;;
+        en:t_corners)   fmt='Segment corners' ;;
+        zh:t_git)       fmt='Git 状态' ;;
+        en:t_git)       fmt='Git status' ;;
+        zh:t_time)      fmt='时间显示' ;;
+        en:t_time)      fmt='Time format' ;;
+        zh:t_layout)    fmt='布局' ;;
+        en:t_layout)    fmt='Layout' ;;
+        zh:t_distro_id) fmt='发行版 ID（arch / ubuntu / fedora / debian / manjaro / nixos / opensuse-tumbleweed / gentoo / void ...）' ;;
+        en:t_distro_id) fmt='Distro ID (arch / ubuntu / fedora / debian / manjaro / nixos / opensuse-tumbleweed / gentoo / void ...)' ;;
+
+        # ---- option labels: logo
+        zh:o_auto)      fmt='自动识别发行版' ;;
+        en:o_auto)      fmt='Detect automatically' ;;
+        zh:o_off)       fmt='关闭' ;;
+        en:o_off)       fmt='Off' ;;
+        zh:o_manual)    fmt='手动指定发行版' ;;
+        en:o_manual)    fmt='Specify manually' ;;
+
+        # ---- option labels: corners
+        zh:o_c_round)       fmt='全部圆角' ;;
+        en:o_c_round)       fmt='Rounded on both sides' ;;
+        zh:o_c_round_right) fmt='后圆角（左侧平直、右侧圆）' ;;
+        en:o_c_round_right) fmt='Round right only (flat left)' ;;
+        zh:o_c_square)      fmt='全部尖角（直角底色块）' ;;
+        en:o_c_square)      fmt='Square on both sides' ;;
+        zh:o_c_round_left)  fmt='后尖角（左侧圆、右侧平直）' ;;
+        en:o_c_round_left)  fmt='Round left only (flat right)' ;;
+        zh:o_c_plain)       fmt='没有特殊角（纯文字，无底色块）' ;;
+        en:o_c_plain)       fmt='No corners (plain text, no background)' ;;
+
+        # ---- option labels: git
+        zh:o_git_on)    fmt='显示（分支 + 干净/脏 圆点）' ;;
+        en:o_git_on)    fmt='Show (branch + clean/dirty dot)' ;;
+        zh:o_git_off)   fmt='不显示' ;;
+        en:o_git_off)   fmt='Hide' ;;
+
+        # ---- option labels: time
+        zh:o_t_off)      fmt='关闭' ;;
+        en:o_t_off)      fmt='Off' ;;
+        zh:o_t_hm)       fmt='24 小时 HH:MM' ;;
+        en:o_t_hm)       fmt='24-hour HH:MM' ;;
+        zh:o_t_hms)      fmt='24 小时 HH:MM:SS' ;;
+        en:o_t_hms)      fmt='24-hour HH:MM:SS' ;;
+        zh:o_t_datetime) fmt='日期 + 时间 MM-DD HH:MM' ;;
+        en:o_t_datetime) fmt='Date + time MM-DD HH:MM' ;;
+        zh:o_t_ampm)     fmt='12 小时制 am/pm' ;;
+        en:o_t_ampm)     fmt='12-hour am/pm' ;;
+
+        # ---- option labels: layout
+        zh:o_l_compact) fmt='紧凑（所有内容一行）' ;;
+        en:o_l_compact) fmt='Compact (single line)' ;;
+        zh:o_l_loose)   fmt='宽松（信息一行，提示符另起一行）' ;;
+        en:o_l_loose)   fmt='Loose (info line + prompt line)' ;;
+
+        # ---- progress / results
+        zh:b_confirm)       fmt='写入 %s 并注册到 %s ? [Y/n] ' ;;
+        en:b_confirm)       fmt='Write %s and register in %s? [Y/n] ' ;;
+        zh:t_cancelled)     fmt='已取消。' ;;
+        en:t_cancelled)     fmt='Cancelled.' ;;
+        zh:ok_written)      fmt='已写入 %s' ;;
+        en:ok_written)      fmt='Wrote %s' ;;
+        zh:ok_registered)   fmt='已在 %s 注册（原文件备份为 %s）' ;;
+        en:ok_registered)   fmt='Registered in %s (backup: %s)' ;;
+        zh:ok_removed_rc)   fmt='已从 %s 移除注册' ;;
+        en:ok_removed_rc)   fmt='Removed registration from %s' ;;
+        zh:ok_removed_dir)  fmt='已删除 %s' ;;
+        en:ok_removed_dir)  fmt='Removed %s' ;;
+        zh:warn_no_preview) fmt='当前 bash 版本过低，跳过预览' ;;
+        en:warn_no_preview) fmt='bash is too old, skipping preview' ;;
+        zh:t_reopen)        fmt='重新打开终端，或执行：source %s' ;;
+        en:t_reopen)        fmt='Open a new terminal, or run: source %s' ;;
+        zh:t_change)        fmt='换选项：再运行一次 %s，或直接改 %s 后 %s -y' ;;
+        en:t_change)        fmt='Change options: rerun %s, or edit %s and rerun %s -y' ;;
+        zh:t_uninstall)     fmt='卸载  ：%s --uninstall' ;;
+        en:t_uninstall)     fmt='Uninstall : %s --uninstall' ;;
+
+        *)
+            fmt="?$key?" ;;
+    esac
+    # shellcheck disable=SC2059
+    printf "$fmt" "$@"
+}
+
+# ---------------------------------------------------------------- help
 usage() {
-    cat <<'USAGE'
+    if [ "$UI_LANG" = en ]; then
+        cat <<'USAGE'
+wonderful-bash - Bash Pretty Prompt installer
+
+Usage:
+  ./install.sh                 interactive style selection
+  ./install.sh -y              reuse saved choices (defaults if none)
+  ./install.sh --uninstall     uninstall (remove bashrc block and config dir)
+  ./install.sh --bashrc FILE   write to the given rc file (default ~/.bashrc)
+  ./install.sh --lang LANG     UI language: zh | en (default: auto by locale)
+
+Environment:
+  WB_BASHRC   same as --bashrc
+  WB_LANG     same as --lang
+USAGE
+    else
+        cat <<'USAGE'
 wonderful-bash — Bash Pretty Prompt installer
 
 用法:
@@ -42,13 +229,16 @@ wonderful-bash — Bash Pretty Prompt installer
   ./install.sh -y              使用上次的配置（无记录则用默认值）
   ./install.sh --uninstall     卸载（移除 bashrc 中的块和配置目录）
   ./install.sh --bashrc FILE   写到指定的 rc 文件（默认 ~/.bashrc）
+  ./install.sh --lang LANG     界面语言：zh | en（默认按 locale 自动判断）
 
 环境变量:
   WB_BASHRC   等同 --bashrc
+  WB_LANG     等同 --lang
 USAGE
+    fi
 }
 
-# ---------------------------------------------------------------- 询问
+# ---------------------------------------------------------------- arguments
 ASSUME_YES=0
 DO_UNINSTALL=0
 
@@ -56,17 +246,25 @@ while [ $# -gt 0 ]; do
     case $1 in
         -y|--yes)       ASSUME_YES=1; shift ;;
         -u|--uninstall) DO_UNINSTALL=1; shift ;;
-        --bashrc)       [ $# -ge 2 ] || die "--bashrc 需要一个参数"; BASHRC=$2; shift 2 ;;
+        --bashrc)
+            [ $# -ge 2 ] || die "$(msg err_arg_needed --bashrc)"
+            BASHRC=$2; shift 2 ;;
+        --lang)
+            [ $# -ge 2 ] || die "$(msg err_arg_needed --lang)"
+            lang=''
+            lang=$(normalize_lang "$2") || die "$(msg err_bad_lang "$2")"
+            UI_LANG=$lang; shift 2 ;;
         -h|--help)      usage; exit 0 ;;
-        *)              die "未知参数: $1（用 --help 查看用法）" ;;
+        *)              die "$(msg err_unknown_arg "$1")" ;;
     esac
 done
 
-# ask <标题> <默认序号> <选项...>  结果写入 CHOICE
+# ---------------------------------------------------------------- prompt
+# ask <title> <default index> <options...>   result in CHOICE
 ask() {
     local t=$1 def=$2 i n ans
     shift 2
-    local -a opts=("$@")
+    local -a opts=("${@}")
     n=${#opts[@]}
     if (( def < 1 || def > n )); then def=1; fi
 
@@ -79,13 +277,13 @@ ask() {
     printf '\n%s%s%s\n' "$C_C" "$t" "$C_R"
     for ((i = 0; i < n; i++)); do
         if (( i + 1 == def )); then
-            printf '  %s[%d]%s %s %s(默认)%s\n' "$C_B" $((i + 1)) "$C_R" "${opts[i]}" "$C_D" "$C_R"
+            printf '  %s[%d]%s %s %s%s%s\n' "$C_B" $((i + 1)) "$C_R" "${opts[i]}" "$C_D" "$(msg lbl_default)" "$C_R"
         else
             printf '  %s[%d]%s %s\n' "$C_D" $((i + 1)) "$C_R" "${opts[i]}"
         fi
     done
     while :; do
-        printf '选择 [1-%d，回车=默认]: ' "$n"
+        printf '%s' "$(msg p_choose "$n")"
         ans=''
         read -r ans || true
         [ -z "$ans" ] && ans=$def
@@ -93,11 +291,12 @@ ask() {
             CHOICE=$ans
             return 0
         fi
-        printf '  无效输入，请重试\n'
+        msg p_invalid
+        printf '\n'
     done
 }
 
-# ask_text <标题> <默认值>  结果写入 REPLY_TEXT
+# ask_text <title> <default>   result in REPLY_TEXT
 ask_text() {
     local t=$1 def=$2
     if (( ASSUME_YES )) || [ ! -t 0 ]; then
@@ -106,13 +305,13 @@ ask_text() {
         return 0
     fi
     printf '\n%s%s%s\n' "$C_C" "$t" "$C_R"
-    printf '输入 [回车=%s]: ' "$def"
+    printf '%s' "$(msg p_input "$def")"
     REPLY_TEXT=''
     read -r REPLY_TEXT || true
     [ -z "$REPLY_TEXT" ] && REPLY_TEXT=$def
 }
 
-# ---------------------------------------------------------------- 默认配置
+# ---------------------------------------------------------------- defaults
 OPT_LOGO='auto'
 OPT_CORNERS='round'
 OPT_GIT=1
@@ -131,17 +330,19 @@ if [ -r "$CHOICES_FILE" ]; then
     done < "$CHOICES_FILE"
 fi
 
-# ---------------------------------------------------------------- 生成脚本
-# 模板里的 @@X@@ 由变量替换后写入 ~/.config/wonderful-bash/prompt.sh
+# ---------------------------------------------------------------- generator
+# @@X@@ placeholders are substituted, then the result is written to
+# ~/.config/wonderful-bash/prompt.sh
 build_prompt() {
     local tpl v
     tpl=$(cat <<'TPL'
 # wonderful-bash — bash pretty prompt
-# 由 install.sh v@@VERSION@@ 生成于 @@DATE@@
-# 选项: logo=@@LOGO@@ corners=@@CORNERS@@ git=@@GIT@@ time=@@TIME@@ layout=@@LAYOUT@@
-# 改配色 → 编辑下面“调色板”；改选项 → 重新运行 install.sh
+# Generated by install.sh v@@VERSION@@ on @@DATE@@
+# Options: logo=@@LOGO@@ corners=@@CORNERS@@ git=@@GIT@@ time=@@TIME@@ layout=@@LAYOUT@@
+# Colors: edit the "palette" block below.
+# Options: rerun install.sh, or edit ~/.config/wonderful-bash/choices and run it with -y.
 
-# ---------------- 调色板（256 色索引） ----------------
+# ---------------- palette (256-color indexes) ----------------
 __wb_c_logo_bg=31;    __wb_c_logo_fg=231
 __wb_c_user_bg=237;   __wb_c_user_fg=253
 __wb_c_git_bg=60;     __wb_c_git_fg=255
@@ -149,7 +350,18 @@ __wb_c_path_fg=39
 __wb_c_time_fg=245
 __wb_c_dot_clean=114; __wb_c_dot_dirty=214
 
-# ---------------- 端点字形（圆角/尖角） ----------------
+# ---------------- UTF-8 capability ----------------
+# Prompt glyphs (Nerd Font icons, powerline arcs, the git dot) are multibyte.
+# In a non-UTF-8 locale bash mangles them, so degrade to plain ASCII-safe text.
+__wb_utf8=1
+case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
+    *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) ;;
+    *) __wb_utf8=0 ;;
+esac
+__wb_dot='●'
+if (( ! __wb_utf8 )); then __wb_dot='*'; fi
+
+# ---------------- segment corners ----------------
 __wb_plain=0
 __wb_lc=''
 __wb_rc=''
@@ -160,8 +372,13 @@ case "@@CORNERS@@" in
     square)      __wb_lc='';        __wb_rc='' ;;
     plain)       __wb_lc='';        __wb_rc=''; __wb_plain=1 ;;
 esac
+# Non-UTF-8 locale: drop the powerline arcs and keep the text only.
+if (( ! __wb_utf8 )); then
+    __wb_plain=1
+    __wb_lc=''; __wb_rc=''
+fi
 
-# ---------------- 时间 / 布局 ----------------
+# ---------------- time / layout ----------------
 case "@@TIME@@" in
     off)      __wb_time='' ;;
     hm)       __wb_time='\A' ;;
@@ -178,7 +395,7 @@ esac
 
 __wb_show_git=@@GIT@@
 
-# ---------------- 发行版 logo ----------------
+# ---------------- distro logo ----------------
 __wb_glyph() {
     case "$1" in
         arch|archarm|arch32)             printf '%s' $'\uf303' ;;
@@ -243,11 +460,13 @@ case "@@LOGO@@" in
     auto) __wb_logo_glyph=$(__wb_glyph "$(__wb_distro_id)") ;;
     *)    __wb_logo_glyph=$(__wb_glyph "@@LOGO@@") ;;
 esac
+if (( ! __wb_utf8 )); then __wb_show_logo=0; fi
 
-# ---------------- 片段拼装 ----------------
-# 注意：颜色/字形的 \e 与 \[ \] 必须是“赋值 PS1 时”就存在的字面量，
-# 先塞进变量再用 ${VAR} 注入 PS1 的话 bash 不会二次解码，会原样打印。
-__wb_seg() {  # $1=背景色(0=无背景) $2=前景色 $3=内容
+# ---------------- segment assembly ----------------
+# NOTE: the \e and \[ \] sequences must be literal text at the moment PS1 is
+# assigned. Storing them in a variable first and expanding with ${VAR} prints
+# them verbatim, because bash does not decode escapes twice.
+__wb_seg() {  # $1=background (0=none) $2=foreground $3=content
     local bg=$1 fg=$2
     if (( __wb_plain )) || (( bg == 0 )); then
         if (( __wb_plain && bg != 0 )); then fg=$bg; fi
@@ -268,9 +487,9 @@ __wb_git() {
     fi
     [ -n "$b" ] || return 1
     if [ -n "$(GIT_OPTIONAL_LOCKS=0 git status --porcelain 2>/dev/null)" ]; then
-        __wb_branch="$b"'\[\e[38;5;'"${__wb_c_dot_dirty}"'m\]●\[\e[38;5;'"${__wb_c_git_fg}"'m\]'
+        __wb_branch="$b"'\[\e[38;5;'"${__wb_c_dot_dirty}"'m\]'"${__wb_dot}"'\[\e[38;5;'"${__wb_c_git_fg}"'m\]'
     else
-        __wb_branch="$b"'\[\e[38;5;'"${__wb_c_dot_clean}"'m\]●\[\e[38;5;'"${__wb_c_git_fg}"'m\]'
+        __wb_branch="$b"'\[\e[38;5;'"${__wb_c_dot_clean}"'m\]'"${__wb_dot}"'\[\e[38;5;'"${__wb_c_git_fg}"'m\]'
     fi
     return 0
 }
@@ -313,7 +532,8 @@ __wb_hook() {
     fi
 }
 
-# 只对交互式 shell 生效（非交互时保留函数定义，方便预览/测试）
+# Only for interactive shells. Non-interactive shells still get the functions
+# defined, which keeps preview and the test suite working.
 if [ -n "${PS1-}" ]; then
     __wb_hook
     __wb_prompt
@@ -330,7 +550,7 @@ TPL
     printf '%s\n' "$tpl"
 }
 
-# ---------------------------------------------------------------- 写文件
+# ---------------------------------------------------------------- files
 write_choices() {
     {
         printf 'logo=%s\n' "$OPT_LOGO"
@@ -345,13 +565,13 @@ patch_bashrc() {
     local tmp
     [ -e "$BASHRC" ] || : > "$BASHRC"
     cp -f "$BASHRC" "${BASHRC}.wonderful-bash.bak" 2>/dev/null || true
-    tmp=$(mktemp) || die "mktemp 失败"
+    tmp=$(mktemp) || die "$(msg err_mktemp)"
     awk -v b="$MARK_BEGIN" -v e="$MARK_END" '
         $0 == b { skip = 1; next }
         $0 == e { skip = 0; next }
         !skip
     ' "$BASHRC" > "$tmp"
-    # 保证块从新的一行开始
+    # make sure the block starts on a fresh line
     if [ -s "$tmp" ] && [ -n "$(tail -c 1 "$tmp")" ]; then
         printf '\n' >> "$tmp"
     fi
@@ -365,25 +585,25 @@ patch_bashrc() {
 }
 
 do_install() {
-    mkdir -p "$WB_DIR" || die "无法创建 $WB_DIR"
-    build_prompt > "${PROMPT_FILE}.tmp" || die "生成 prompt.sh 失败"
-    bash -n "${PROMPT_FILE}.tmp" || die "生成的脚本语法有误（这是 bug，请反馈）"
-    mv -f "${PROMPT_FILE}.tmp" "$PROMPT_FILE" || die "写入 $PROMPT_FILE 失败"
+    mkdir -p "$WB_DIR" || die "$(msg err_mkdir "$WB_DIR")"
+    build_prompt > "${PROMPT_FILE}.tmp" || die "$(msg err_generate)"
+    bash -n "${PROMPT_FILE}.tmp" || die "$(msg err_syntax)"
+    mv -f "${PROMPT_FILE}.tmp" "$PROMPT_FILE" || die "$(msg err_write "$PROMPT_FILE")"
     write_choices
     patch_bashrc
-    ok "已写入 $PROMPT_FILE"
-    ok "已在 $BASHRC 注册（原文件备份为 ${BASHRC}.wonderful-bash.bak）"
+    ok "$(msg ok_written "$PROMPT_FILE")"
+    ok "$(msg ok_registered "$BASHRC" "${BASHRC}.wonderful-bash.bak")"
 }
 
 do_uninstall() {
     case $WB_DIR in
         */wonderful-bash) ;;
-        *) die "配置目录路径异常（$WB_DIR），拒绝删除" ;;
+        *) die "$(msg err_bad_dir "$WB_DIR")" ;;
     esac
     if [ -f "$BASHRC" ]; then
         local tmp
         cp -f "$BASHRC" "${BASHRC}.wonderful-bash.bak" 2>/dev/null || true
-        tmp=$(mktemp) || die "mktemp 失败"
+        tmp=$(mktemp) || die "$(msg err_mktemp)"
         awk -v b="$MARK_BEGIN" -v e="$MARK_END" '
             $0 == b { skip = 1; next }
             $0 == e { skip = 0; next }
@@ -391,16 +611,16 @@ do_uninstall() {
         ' "$BASHRC" > "$tmp"
         cat "$tmp" > "$BASHRC"
         rm -f "$tmp"
-        ok "已从 $BASHRC 移除注册"
+        ok "$(msg ok_removed_rc "$BASHRC")"
     fi
     if [ -d "$WB_DIR" ]; then
         rm -rf -- "$WB_DIR"
-        ok "已删除 $WB_DIR"
+        ok "$(msg ok_removed_dir "$WB_DIR")"
     fi
-    say "重新打开终端，或执行 source $BASHRC 生效。"
+    say "$(msg t_reopen "$BASHRC")"
 }
 
-# ---------------------------------------------------------------- 预览
+# ---------------------------------------------------------------- preview
 can_preview() {
     (( BASH_VERSINFO[0] > 4 )) && return 0
     (( BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4 )) && return 0
@@ -413,40 +633,40 @@ preview() {
     bash -c 'source "$1"; __wb_prompt; printf "%s" "${PS1@P}"' _ "$f" 2>/dev/null
 }
 
-# ---------------------------------------------------------------- 主流程
+# ---------------------------------------------------------------- main flow
 if (( DO_UNINSTALL )); then
     do_uninstall
     exit 0
 fi
 
-command -v bash >/dev/null || die "找不到 bash"
-[ -n "${BASH_VERSION-}" ] || die "请用 bash 运行本脚本"
+command -v bash >/dev/null || die "$(msg err_no_bash)"
+[ -n "${BASH_VERSION-}" ] || die "$(msg err_not_bash)"
 
-head2 "wonderful-bash — Bash Pretty Prompt v${WB_VERSION}"
-say "安装目录: $WB_DIR"
-say "Rc 文件  : $BASHRC"
+head2 "$(msg t_header "$WB_VERSION")"
+say "$(msg t_installdir "$WB_DIR")"
+say "$(msg t_rcfile "$BASHRC")"
 
-# 1) 发行版 logo
+# 1) distro logo
 case $OPT_LOGO in
     auto) def=1 ;;
     off)  def=2 ;;
     *)    def=3 ;;
 esac
-ask "发行版 logo" "$def" \
-    "自动识别发行版" \
-    "关闭" \
-    "手动指定发行版"
+ask "$(msg t_logo)" "$def" \
+    "$(msg o_auto)" \
+    "$(msg o_off)" \
+    "$(msg o_manual)"
 case $CHOICE in
     1) OPT_LOGO='auto' ;;
     2) OPT_LOGO='off' ;;
     3)
         case $OPT_LOGO in auto|off) cur='arch' ;; *) cur=$OPT_LOGO ;; esac
-        ask_text "发行版 ID（arch / ubuntu / fedora / debian / manjaro / nixos / opensuse-tumbleweed / gentoo / void ...）" "$cur"
+        ask_text "$(msg t_distro_id)" "$cur"
         OPT_LOGO=$REPLY_TEXT
         ;;
 esac
 
-# 2) 端点样式
+# 2) corners
 case $OPT_CORNERS in
     round)       def=1 ;;
     round-right) def=2 ;;
@@ -455,12 +675,12 @@ case $OPT_CORNERS in
     plain)       def=5 ;;
     *)           def=1 ;;
 esac
-ask "端点样式" "$def" \
-    "全部圆角" \
-    "后圆角（左侧平直、右侧圆）" \
-    "全部尖角（直角底色块）" \
-    "后尖角（左侧圆、右侧平直）" \
-    "没有特殊角（纯文字，无底色块）"
+ask "$(msg t_corners)" "$def" \
+    "$(msg o_c_round)" \
+    "$(msg o_c_round_right)" \
+    "$(msg o_c_square)" \
+    "$(msg o_c_round_left)" \
+    "$(msg o_c_plain)"
 case $CHOICE in
     1) OPT_CORNERS='round' ;;
     2) OPT_CORNERS='round-right' ;;
@@ -469,14 +689,14 @@ case $CHOICE in
     5) OPT_CORNERS='plain' ;;
 esac
 
-# 3) Git 段
+# 3) git segment
 if [ "$OPT_GIT" = '0' ]; then def=2; else def=1; fi
-ask "Git 状态" "$def" \
-    "显示（分支 + 干净/脏 圆点）" \
-    "不显示"
+ask "$(msg t_git)" "$def" \
+    "$(msg o_git_on)" \
+    "$(msg o_git_off)"
 if [ "$CHOICE" = '1' ]; then OPT_GIT=1; else OPT_GIT=0; fi
 
-# 4) 时间格式
+# 4) time format
 case $OPT_TIME in
     off)      def=1 ;;
     hm)       def=2 ;;
@@ -485,12 +705,12 @@ case $OPT_TIME in
     ampm)     def=5 ;;
     *)        def=1 ;;
 esac
-ask "时间显示" "$def" \
-    "关闭" \
-    "24 小时 HH:MM" \
-    "24 小时 HH:MM:SS" \
-    "日期 + 时间 MM-DD HH:MM" \
-    "12 小时制 am/pm"
+ask "$(msg t_time)" "$def" \
+    "$(msg o_t_off)" \
+    "$(msg o_t_hm)" \
+    "$(msg o_t_hms)" \
+    "$(msg o_t_datetime)" \
+    "$(msg o_t_ampm)"
 case $CHOICE in
     1) OPT_TIME='off' ;;
     2) OPT_TIME='hm' ;;
@@ -499,41 +719,42 @@ case $CHOICE in
     5) OPT_TIME='ampm' ;;
 esac
 
-# 5) 布局
+# 5) layout
 if [ "$OPT_LAYOUT" = 'loose' ]; then def=2; else def=1; fi
-ask "布局" "$def" \
-    "紧凑（所有内容一行）" \
-    "宽松（信息一行，提示符另起一行）"
+ask "$(msg t_layout)" "$def" \
+    "$(msg o_l_compact)" \
+    "$(msg o_l_loose)"
 if [ "$CHOICE" = '1' ]; then OPT_LAYOUT='compact'; else OPT_LAYOUT='loose'; fi
 
-# 摘要 + 预览
-head2 "配置摘要"
+# summary + preview
+head2 "$(msg t_summary)"
 printf '  %-8s %s\n' logo "$OPT_LOGO" corners "$OPT_CORNERS"
 printf '  %-8s %s\n' git "$OPT_GIT" time "$OPT_TIME"
 printf '  %-8s %s\n' layout "$OPT_LAYOUT"
 
-mkdir -p "$WB_DIR" 2>/dev/null || die "无法创建 $WB_DIR"
-build_prompt > "${PROMPT_FILE}.preview" 2>/dev/null || die "生成失败"
-head2 "预览"
+mkdir -p "$WB_DIR" 2>/dev/null || die "$(msg err_mkdir "$WB_DIR")"
+build_prompt > "${PROMPT_FILE}.preview" 2>/dev/null || die "$(msg err_generate)"
+head2 "$(msg t_preview)"
 if preview "${PROMPT_FILE}.preview"; then
     printf '\n'
 else
-    warn "当前 bash 版本过低，跳过预览"
+    warn "$(msg warn_no_preview)"
 fi
 rm -f "${PROMPT_FILE}.preview"
 
 if (( ! ASSUME_YES )) && [ -t 0 ]; then
-    printf '\n写入 %s 并注册到 %s ? [Y/n] ' "$PROMPT_FILE" "$BASHRC"
+    printf '\n'
+    printf '%s' "$(msg b_confirm "$PROMPT_FILE" "$BASHRC")"
     ans=''
     read -r ans || true
     case $ans in
-        [nN]*) rmdir "$WB_DIR" 2>/dev/null; say "已取消。"; exit 0 ;;
+        [nN]*) rmdir "$WB_DIR" 2>/dev/null; say "$(msg t_cancelled)"; exit 0 ;;
     esac
 fi
 
 do_install
 
 printf '\n'
-say "重新打开终端，或执行：source $BASHRC"
-say "换选项：再运行一次 $0，或直接改 $CHOICES_FILE 后 $0 -y"
-say "卸载  ：$0 --uninstall"
+say "$(msg t_reopen "$BASHRC")"
+say "$(msg t_change "$0" "$CHOICES_FILE" "$0")"
+say "$(msg t_uninstall "$0")"
