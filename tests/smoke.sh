@@ -159,6 +159,37 @@ case $r_c in
     *) ok "LANG=C 无字形残留" ;;
 esac
 
+# ---- 6c. 退出码段 ----
+set_opt status 1
+install_quiet
+r_ok=$(cd "$repo" && bash -c 'source "$1"; true; __wb_prompt; printf "%s" "${PS1@P}"' _ "$prompt" 2>/dev/null)
+case $r_ok in
+    *$'\e[38;5;114m✓'*) ok "退出码 0 → 绿色对号" ;;
+    *) bad "退出码 0 → 绿色对号" ;;
+esac
+r_bad=$(cd "$repo" && bash -c 'source "$1"; (exit 7); __wb_prompt; printf "%s" "${PS1@P}"' _ "$prompt" 2>/dev/null)
+case $r_bad in
+    *$'\e[38;5;196m7'*) ok "退出码 7 → 红色数字" ;;
+    *) bad "退出码 7 → 红色数字" ;;
+esac
+
+set_opt status 0
+install_quiet
+r_off=$(cd "$repo" && bash -c 'source "$1"; (exit 7); __wb_prompt; printf "%s" "${PS1@P}"' _ "$prompt" 2>/dev/null)
+case $r_off in
+    *'38;5;196m'*|*'✓'*) bad "关闭退出码后不应显示" ;;
+    *) ok "关闭退出码" ;;
+esac
+set_opt status 1
+install_quiet
+
+# C locale 下对号降级为 ASCII
+r_cok=$(cd "$repo" && env -u LC_ALL LANG=C bash -c 'source "$1"; true; __wb_prompt; printf "%s" "${PS1@P}"' _ "$prompt" 2>/dev/null)
+case $r_cok in
+    *'38;5;114mok'*) ok "LANG=C 对号降级为 ok" ;;
+    *) bad "LANG=C 对号降级为 ok" ;;
+esac
+
 # ---- 7. logo 开关 ----
 set_opt logo off
 install_quiet

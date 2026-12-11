@@ -11,7 +11,7 @@
 
 set -u
 
-WB_VERSION='1.1.0'
+WB_VERSION='1.2.0'
 WB_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/wonderful-bash"
 PROMPT_FILE="${WB_DIR}/prompt.sh"
 CHOICES_FILE="${WB_DIR}/choices"
@@ -127,6 +127,8 @@ msg() {
         en:t_time)      fmt='Time format' ;;
         zh:t_layout)    fmt='布局' ;;
         en:t_layout)    fmt='Layout' ;;
+        zh:t_status)    fmt='退出码' ;;
+        en:t_status)    fmt='Exit status' ;;
         zh:t_distro_id) fmt='发行版 ID（arch / ubuntu / fedora / debian / manjaro / nixos / opensuse-tumbleweed / gentoo / void ...）' ;;
         en:t_distro_id) fmt='Distro ID (arch / ubuntu / fedora / debian / manjaro / nixos / opensuse-tumbleweed / gentoo / void ...)' ;;
 
@@ -173,6 +175,12 @@ msg() {
         en:o_l_compact) fmt='Compact (single line)' ;;
         zh:o_l_loose)   fmt='宽松（信息一行，提示符另起一行）' ;;
         en:o_l_loose)   fmt='Loose (info line + prompt line)' ;;
+
+        # ---- option labels: exit status
+        zh:o_status_on)  fmt='显示（成功 ✓，失败红色退出码）' ;;
+        en:o_status_on)  fmt='Show (✓ on success, red code on failure)' ;;
+        zh:o_status_off) fmt='不显示' ;;
+        en:o_status_off) fmt='Hide' ;;
 
         # ---- progress / results
         zh:b_confirm)       fmt='写入 %s 并注册到 %s ? [Y/n] ' ;;
@@ -317,6 +325,7 @@ OPT_CORNERS='round'
 OPT_GIT=1
 OPT_TIME='hms'
 OPT_LAYOUT='compact'
+OPT_STATUS=1
 
 if [ -r "$CHOICES_FILE" ]; then
     while IFS='=' read -r k v; do
@@ -326,6 +335,7 @@ if [ -r "$CHOICES_FILE" ]; then
             git)     [ -n "$v" ] && OPT_GIT=$v ;;
             time)    [ -n "$v" ] && OPT_TIME=$v ;;
             layout)  [ -n "$v" ] && OPT_LAYOUT=$v ;;
+            status)  [ -n "$v" ] && OPT_STATUS=$v ;;
         esac
     done < "$CHOICES_FILE"
 fi
@@ -349,6 +359,7 @@ __wb_c_git_bg=60;     __wb_c_git_fg=255
 __wb_c_path_fg=39
 __wb_c_time_fg=245
 __wb_c_dot_clean=114; __wb_c_dot_dirty=214
+__wb_c_status_ok=114;  __wb_c_status_bad=196
 
 # ---------------- UTF-8 capability ----------------
 # Prompt glyphs (Nerd Font icons, powerline arcs, the git dot) are multibyte.
@@ -358,8 +369,8 @@ case ${LC_ALL:-${LC_CTYPE:-${LANG:-}}} in
     *[Uu][Tt][Ff]-8*|*[Uu][Tt][Ff]8*) ;;
     *) __wb_utf8=0 ;;
 esac
-__wb_dot='●'
-if (( ! __wb_utf8 )); then __wb_dot='*'; fi
+__wb_dot='●'; __wb_status_char='✓'
+if (( ! __wb_utf8 )); then __wb_dot='*'; __wb_status_char='ok'; fi
 
 # ---------------- segment corners ----------------
 __wb_plain=0
@@ -394,6 +405,7 @@ case "@@LAYOUT@@" in
 esac
 
 __wb_show_git=@@GIT@@
+__wb_show_status=@@STATUS@@
 
 # ---------------- distro logo ----------------
 __wb_glyph() {
@@ -495,6 +507,7 @@ __wb_git() {
 }
 
 __wb_prompt() {
+    __wb_last_status=$?          # first statement: last command's exit code
     __wb_out=''
     if (( __wb_show_logo )) && [ -n "$__wb_logo_glyph" ]; then
         __wb_seg "$__wb_c_logo_bg" "$__wb_c_logo_fg" " ${__wb_logo_glyph} "
@@ -510,6 +523,14 @@ __wb_prompt() {
     if [ -n "$__wb_time" ]; then
         __wb_out+=' '
         __wb_seg 0 "$__wb_c_time_fg" "$__wb_time"
+    fi
+    if (( __wb_show_status )); then
+        __wb_out+=' '
+        if [ "${__wb_last_status:-0}" -eq 0 ]; then
+            __wb_seg 0 "$__wb_c_status_ok" "$__wb_status_char"
+        else
+            __wb_seg 0 "$__wb_c_status_bad" "$__wb_last_status"
+        fi
     fi
     __wb_out+="${__wb_newline}"
     __wb_out+='\[\e[0m\]\$ '
@@ -545,6 +566,7 @@ TPL
     tpl=${tpl//@@LOGO@@/$OPT_LOGO}
     tpl=${tpl//@@CORNERS@@/$OPT_CORNERS}
     tpl=${tpl//@@GIT@@/$OPT_GIT}
+    tpl=${tpl//@@STATUS@@/$OPT_STATUS}
     tpl=${tpl//@@TIME@@/$OPT_TIME}
     tpl=${tpl//@@LAYOUT@@/$OPT_LAYOUT}
     printf '%s\n' "$tpl"
@@ -558,6 +580,7 @@ write_choices() {
         printf 'git=%s\n' "$OPT_GIT"
         printf 'time=%s\n' "$OPT_TIME"
         printf 'layout=%s\n' "$OPT_LAYOUT"
+        printf 'status=%s\n' "$OPT_STATUS"
     } > "$CHOICES_FILE"
 }
 
@@ -726,11 +749,18 @@ ask "$(msg t_layout)" "$def" \
     "$(msg o_l_loose)"
 if [ "$CHOICE" = '1' ]; then OPT_LAYOUT='compact'; else OPT_LAYOUT='loose'; fi
 
+# 6) exit status
+if [ "$OPT_STATUS" = '0' ]; then def=2; else def=1; fi
+ask "$(msg t_status)" "$def" \
+    "$(msg o_status_on)" \
+    "$(msg o_status_off)"
+if [ "$CHOICE" = '1' ]; then OPT_STATUS=1; else OPT_STATUS=0; fi
+
 # summary + preview
 head2 "$(msg t_summary)"
 printf '  %-8s %s\n' logo "$OPT_LOGO" corners "$OPT_CORNERS"
 printf '  %-8s %s\n' git "$OPT_GIT" time "$OPT_TIME"
-printf '  %-8s %s\n' layout "$OPT_LAYOUT"
+printf '  %-8s %s\n' layout "$OPT_LAYOUT" status "$OPT_STATUS"
 
 mkdir -p "$WB_DIR" 2>/dev/null || die "$(msg err_mkdir "$WB_DIR")"
 build_prompt > "${PROMPT_FILE}.preview" 2>/dev/null || die "$(msg err_generate)"
