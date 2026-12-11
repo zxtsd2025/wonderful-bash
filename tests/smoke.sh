@@ -127,7 +127,7 @@ set_opt corners round
 set_opt layout loose
 install_quiet
 r=$(render)
-case $r in *$'\n'*) ok "宽松布局换行" ;; *) bad "宽松布局换行" ;; esac
+case $r in *$'\n\n'*) ok "宽松布局空一行" ;; *) bad "宽松布局空一行" ;; esac
 
 set_opt layout compact
 set_opt time off

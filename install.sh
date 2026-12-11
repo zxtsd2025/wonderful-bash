@@ -11,7 +11,7 @@
 
 set -u
 
-WB_VERSION='1.2.0'
+WB_VERSION='1.2.1'
 WB_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/wonderful-bash"
 PROMPT_FILE="${WB_DIR}/prompt.sh"
 CHOICES_FILE="${WB_DIR}/choices"
@@ -173,8 +173,8 @@ msg() {
         # ---- option labels: layout
         zh:o_l_compact) fmt='紧凑（所有内容一行）' ;;
         en:o_l_compact) fmt='Compact (single line)' ;;
-        zh:o_l_loose)   fmt='宽松（信息一行，提示符另起一行）' ;;
-        en:o_l_loose)   fmt='Loose (info line + prompt line)' ;;
+        zh:o_l_loose)   fmt='宽松（信息行、空行、提示符行）' ;;
+        en:o_l_loose)   fmt='Loose (info line, blank line, prompt)' ;;
 
         # ---- option labels: exit status
         zh:o_status_on)  fmt='显示（成功 ✓，失败红色退出码）' ;;
@@ -400,7 +400,7 @@ case "@@TIME@@" in
 esac
 
 case "@@LAYOUT@@" in
-    loose) __wb_newline='\n' ;;
+    loose) __wb_newline='\n\n' ;;   # info line, blank line, prompt line
     *)     __wb_newline='' ;;
 esac
 
